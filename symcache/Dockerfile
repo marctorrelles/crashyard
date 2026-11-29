@@ -1,6 +1,6 @@
 # The SymCache builder's container (src/bin/builder.rs), for debug files over the worker's 48 MB: wrangler builds it
 # with Docker on deploy when wrangler.local.json has the container (docs/deploying.md)
-FROM rust:1-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS build
+FROM rust:1-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
