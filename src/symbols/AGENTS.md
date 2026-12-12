@@ -28,7 +28,23 @@ before it's grouped. Sentry's own way, with Sentry's own code (`symbolic`, as We
   upload (`assembleInto`, SHA-1 by `node:crypto` as the parts go; R2's parts must be one size but the last, as
   sentry-cli's chunks are), then streamed from R2 to the container twice, `/objects` and each object's `/symcache`,
   the SymCache streamed back to R2 at the length the container sends in `x-length` (a Durable Object drops
-  Content-Length); the worker never holds the file. Bundles stay within 48 MB. A ProGuard mapping becomes a
+  Content-Length); the worker never holds the file. A bundle's zip stays within 48 MB, but what limits it is
+  converting: a minified file and its source map make a SourceMapCache in 10 to 14 times the two in Wasm, so a pair
+  over `SOURCEMAP_WORKER`, 4 MB together (under 56 MB of Wasm), goes to the builder's `/sourcemapcache`, the minified
+  file then its map as one body (`?minified=` its length), and is refused without a builder before anything is
+  stored. Measured 2026-12-12 in Node, the Wasm module's memory after one conversion: 1.9 MB took 20 MB, 3.4 MB 45 MB,
+  5.6 MB 63 MB, 8.9 MB 118 MB, 9.7 MB 131 MB, Caliu's worker (7.4 MB and a 13 MB map) 207 MB, its `exceededMemory`
+  on production; natively 0.5 s, the same 21.6 MB cache byte for byte. A lookup holds a SourceMapCache twice, in
+  the isolate and copied into Wasm (its memory the cache and 1.4 MB), so the builder's over `MAX_SOURCEMAP_CACHE`,
+  32 MB, is refused; a cache is 1.06 to 1.7 times its pair, so a pair over `MAX_SOURCEMAP_PAIR`, 30 MB, is refused
+  from the zip's directory, before it's unzipped. `storeBundle` reads the zip's directory for the sizes and unzips the
+  manifest, then each pair on its own when it's made (fflate's `filter`), the builder's first so the Wasm module isn't
+  held meanwhile. The builder's body and the packed object are the parts streamed one after the other through a
+  `FixedLengthStream` (`concatenated`), as a Blob copies its parts. What's left: every cache of a bundle is held until
+  the packed object's put, which needs its length up front (two of Caliu's size would be 43 MB, with the zip and one
+  pair beside them while the second is made). Putting each as it's made would mean a multipart upload, whose parts
+  must all be one size but the last: the caches re-cut into equal parts, not worth it while one big pair a bundle is
+  what's seen. A ProGuard mapping becomes a
   ProguardCache (the proguard crate's, read in place as a SymCache is, about 45% of the mapping), stored where a
   SymCache goes: made in the worker up to `PROGUARD_WORKER`, 8 MB (making one takes about 4.4 times the mapping in
   Wasm), past it by the builder's `/proguardcache` (from memory in `storeDebugFile`, from R2 in `storeBigDebugFile`),
@@ -36,7 +52,9 @@ before it's grouped. Sentry's own way, with Sentry's own code (`symbolic`, as We
   2026-10-29 on a 112 MB R8 mapping: a 48 MB cache in 0.85 s natively, read in 50 MB of Wasm, a lookup in 3 ms
   (building the old `ProguardMapper` took 561 MB and 0.5 s). Measured on a 107 MB arm64 dSYM: the Wasm module grew to 328 MB in Node, the
   native builder made the same 40 MB SymCache in 1.5 s. `uploads.test.ts` (a fake builder: assembled, stored,
-  checksum refused, a big mapping's cache stored, one too big to read refused, the builder's error said; `ask` tried
+  checksum refused, a big mapping's cache stored, one too big to read refused, the builder's error said; a bundle's big
+  pair sent to the builder and packed with a small one made in the worker, refused without a builder, a pair too big
+  refused before it's unzipped, its cache too big refused; `ask` tried
   again on no instance and a 503, given up after its tries, a refusal not tried again) and `test/big-dsym.e2e.test.ts` (opt-in). A
   debug file becomes a row per object with its
   SymCache (`symcaches/…`); a ProGuard mapping one row (its UUID from sentry-cli) with its ProguardCache; an artifact bundle (zip

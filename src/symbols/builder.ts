@@ -1,6 +1,7 @@
 // The SymCache builder: a Cloudflare Container (symcache/Dockerfile, src/bin/builder.rs) behind a Durable Object, for
-// debug files too big to convert in a Worker's 128 MB. Optional: a deployment has it when wrangler.local.json binds
-// SYMCACHE_BUILDER (docs/deploying.md); without it, debug files stop at MAX_FILE.
+// debug files and source maps too big to convert in a Worker's 128 MB. Optional: a deployment has it when
+// wrangler.local.json binds SYMCACHE_BUILDER (docs/deploying.md); without it, debug files stop at MAX_FILE and a
+// minified file with its source map at SOURCEMAP_WORKER.
 import { DurableObject } from 'cloudflare:workers'
 
 const PORT = 8080
