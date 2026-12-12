@@ -162,13 +162,15 @@ iPhone or iPad
 they work in the app added to the Home Screen, on iOS 16.4 or later: open crashyard in Safari, choose Share, then Add
 to Home Screen, and turn them on from there.
 
-## Debug files over 48 MB
+## Big debug files and source maps
 
-This step is optional. crashyard turns debug files into lookup tables itself, up to 48 MB a file, and ProGuard
-mappings up to 8 MB. A big app's dSYM or R8 mapping can be larger, and sentry-cli or crashyard then refuses to upload
-it. To take files up to 512 MB, add the SymCache builder, a small Cloudflare Container that does this work for the
-bigger files. A mapping's lookup table has to fit in 64 MB, which is a mapping of about 140 MB. It needs the Workers
-Paid plan and Docker on the machine you deploy from.
+This step is optional. crashyard turns debug files into lookup tables itself, up to 48 MB a file, ProGuard mappings up
+to 8 MB, and minified files up to 4 MB together with their source map. A big app's dSYM, R8 mapping or server bundle
+can be larger, and sentry-cli or crashyard then refuses to upload it. To take them, add the SymCache builder, a small
+Cloudflare Container that does this work for the bigger files. Debug files can then be up to 512 MB. A mapping's
+lookup table has to fit in 64 MB, which is a mapping of about 140 MB. A source map's lookup table has to fit in 32 MB, which is a
+minified file and its source map of about 20 to 30 MB together. It needs the Workers Paid plan and Docker on the
+machine you deploy from.
 
 1. Add this to `wrangler.local.json`:
 
@@ -184,7 +186,8 @@ Paid plan and Docker on the machine you deploy from.
    minutes.
 
 The container starts when a big file arrives and stops a minute after, so it costs a few seconds of container time per
-upload. Debug files over 16 MB and ProGuard mappings over 8 MB go to it, and smaller ones stay with crashyard itself.
+upload. Debug files over 16 MB, ProGuard mappings over 8 MB and minified files over 4 MB with their source map go to
+it, and smaller ones stay with crashyard itself.
 
 ## Upload tokens
 

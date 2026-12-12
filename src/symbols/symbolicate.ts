@@ -6,12 +6,12 @@
 // - JavaScript: positions through the source map found by the file's debug id, or else its URL.
 // What it can't map stays as it came, and the debug files it lacked are listed on the event.
 import { culpritOf, type Frame, type NormalizedEvent } from '../ingest/event'
-import type { Loaded, Symbolic, SymbolFrame } from './symcache'
+import type { Loaded, SourceLocation, Symbolic, SymbolFrame } from './symcache'
 
 export type SymbolEnv = { DB: D1Database; FILES: R2Bucket }
 
-// What lookups read, kept in the isolate: SourceMapCaches and which file a debug id names
-// (for ten minutes, so an upload is seen by every isolate soon after)
+// What lookups read, kept in the isolate: which file a debug id or a URL names (for ten minutes, so an upload is seen by
+// every isolate soon after)
 // ponytail: one byte budget for all, first in first out; an LRU if hit rates matter
 const BUDGET = 48 * 1024 * 1024
 const TTL = 10 * 60_000
@@ -37,9 +37,11 @@ async function remember<T>(key: string, size: (v: T) => number, load: () => Prom
   return value
 }
 
-// SymCaches and ProguardCaches are kept in the module's own memory instead, read there straight from R2, so a big one
-// (40 MB for a 107 MB dSYM, 48 MB for a 112 MB mapping) is never held twice. Its key names its file's checksum, so it never goes stale. A lookup pins what it
-// uses until it's done: a load for another event, between its awaits, can't free it under it
+// SymCaches, ProguardCaches and SourceMapCaches are kept in the module's own memory instead, read there straight from
+// R2, so a big one (40 MB for a 107 MB dSYM, 48 MB for a 112 MB mapping, 21.6 MB for Caliu's worker) is never held
+// twice nor copied in again for each lookup. Its key names its file's checksum (a bundle's caches by their range in the
+// packed object), so it never goes stale. A lookup pins what it uses until it's done: a load for another event, between
+// its awaits, can't free it under it
 // ponytail: first in first out within 64 MB, one alone may be bigger; an LRU if hit rates matter
 const KEPT_BUDGET = 64 * 1024 * 1024
 type Kept = Loaded & { pins: number }
@@ -47,39 +49,42 @@ const kept = new WeakMap<
   Symbolic,
   { loaded: Map<string, Kept>; loading: Map<string, Promise<Kept | null>>; size: number }
 >()
-async function pinSymcache(s: Symbolic, files: R2Bucket, key: string): Promise<Kept | null> {
+async function pinSymcache(
+  s: Symbolic,
+  files: R2Bucket,
+  key: string,
+  range?: { offset: number; length: number },
+): Promise<Kept | null> {
   let k = kept.get(s)
   if (!k) kept.set(s, (k = { loaded: new Map(), loading: new Map(), size: 0 }))
   const store = k
-  const hit = store.loaded.get(key)
+  const id = range ? `${key}@${range.offset}` : key
+  const hit = store.loaded.get(id)
   if (hit) return (hit.pins++, hit)
-  let pending = store.loading.get(key)
+  let pending = store.loading.get(id)
   if (!pending) {
     pending = (async () => {
-      const object = await files.get(key)
+      const object = await files.get(key, range ? { range } : undefined)
       if (!object) return null
+      // A range's object still gives the whole object's size
+      const size = range ? range.length : object.size
       for (const [old, entry] of store.loaded) {
-        if (store.size + object.size <= KEPT_BUDGET) break
+        if (store.size + size <= KEPT_BUDGET) break
         if (entry.pins) continue
         store.loaded.delete(old)
         store.size -= entry.len
         s.free(entry)
       }
-      const entry: Kept = { ...(await s.load(object.size, object.body)), pins: 0 }
-      store.loaded.set(key, entry)
+      const entry: Kept = { ...(await s.load(size, object.body)), pins: 0 }
+      store.loaded.set(id, entry)
       store.size += entry.len
       return entry
-    })().finally(() => store.loading.delete(key))
-    store.loading.set(key, pending)
+    })().finally(() => store.loading.delete(id))
+    store.loading.set(id, pending)
   }
   const entry = await pending
   if (entry) entry.pins++
   return entry
-}
-
-const r2Bytes = async (files: R2Bucket, key: string, range?: R2Range) => {
-  const object = await files.get(key, range ? { range } : undefined)
-  return object ? new Uint8Array(await object.arrayBuffer()) : null
 }
 
 const NATIVE = new Set(['macho', 'elf', 'pe', 'wasm', 'symbolic', 'apple'])
@@ -313,13 +318,43 @@ export async function symbolicate(
   const sourceMaps = new Map(
     images.filter((i) => i.type === 'sourcemap' && i.codeFile).map((i) => [i.codeFile!, i.debugId!.toLowerCase()]),
   )
-  for (const frames of stacks) {
-    for (const frame of frames) {
-      const at = frame.absPath ?? frame.filename
-      if (!at || frame.symbolicated || frame.lineno === undefined || frame.colno === undefined) continue
-      const cacheBytes = await sourceMapCacheFor(env, projectId, sourceMaps.get(at), at)
-      if (!cacheBytes) continue
-      const [found] = (await symbolic()).sourcemapLookup(cacheBytes, [[frame.lineno - 1, frame.colno - 1]])
+  // Each frame's cache first, then one lookup per cache with all of its positions, as for native frames
+  const byCache = new Map<string, { cache: Kept | null; frames: Frame[]; found: SourceLocation[] }>()
+  let s: Symbolic | undefined
+  try {
+    for (const frames of stacks) {
+      for (const frame of frames) {
+        const at = frame.absPath ?? frame.filename
+        if (!at || frame.symbolicated || frame.lineno === undefined || frame.colno === undefined) continue
+        const row = await sourceMapFor(env, projectId, sourceMaps.get(at), at)
+        if (!row) continue
+        const id = `${row.cache_key}@${row.cache_offset ?? ''}`
+        let lookup = byCache.get(id)
+        if (!lookup) {
+          // A bundle packs its files' caches into one object (cache_offset set); older uploads hold one object a file
+          const range = row.cache_offset === null ? undefined : { offset: row.cache_offset, length: row.cache_length! }
+          lookup = {
+            cache: await pinSymcache((s ??= await symbolic()), env.FILES, row.cache_key, range),
+            frames: [],
+            found: [],
+          }
+          byCache.set(id, lookup)
+        }
+        if (lookup.cache) lookup.frames.push(frame)
+      }
+    }
+    for (const lookup of byCache.values())
+      if (lookup.cache && lookup.frames.length)
+        lookup.found = s!.sourcemapLookup(
+          lookup.cache,
+          lookup.frames.map((f) => [f.lineno! - 1, f.colno! - 1]),
+        )
+  } finally {
+    for (const lookup of byCache.values()) if (lookup.cache) lookup.cache.pins--
+  }
+  for (const lookup of byCache.values()) {
+    for (const [i, frame] of lookup.frames.entries()) {
+      const found = lookup.found[i]
       if (!found?.file) continue
       Object.assign(frame, {
         filename: found.file.replace(/^(webpack:\/\/\/?|\.\.?\/)+/, ''),
@@ -375,8 +410,8 @@ function finish(
   event.missingDebugFiles = missing.size ? [...missing.values()] : undefined
 }
 
-/** The SourceMapCache for a minified file: by the debug id the event gives it, or else by its URL (~/path) */
-async function sourceMapCacheFor(env: SymbolEnv, projectId: number, debugId: string | undefined, url: string) {
+/** Where the SourceMapCache for a minified file is: by the debug id the event gives it, or else by its URL (~/path) */
+async function sourceMapFor(env: SymbolEnv, projectId: number, debugId: string | undefined, url: string) {
   let tilde: string
   try {
     tilde = `~${new URL(url).pathname}`
@@ -405,11 +440,5 @@ async function sourceMapCacheFor(env: SymbolEnv, projectId: number, debugId: str
   if (!row) return null
   // The row is remembered for ten minutes: markUsed moves its last_used_at in place, so it's written once
   await markUsed(env.DB, 'artifact_bundles', [row], Date.now())
-  // A bundle packs its files' caches into one object (cache_offset set); older uploads hold one object a file
-  const range = row.cache_offset === null ? undefined : { offset: row.cache_offset, length: row.cache_length! }
-  return remember<Uint8Array>(
-    `smc:${row.cache_key}:${row.cache_offset ?? ''}`,
-    (b) => b.length,
-    () => r2Bytes(env.FILES, row.cache_key, range),
-  )
+  return row
 }

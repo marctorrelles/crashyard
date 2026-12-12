@@ -90,7 +90,7 @@ export async function handleSentryApi(
       url: `${url.origin}/api/0/organizations/${m[1]}/chunk-upload/`,
       chunkSize: CHUNK_SIZE,
       chunksPerRequest: 8,
-      // Bundles stay within MAX_FILE whatever this says (joinChunks)
+      // A bundle's zip stays within MAX_FILE whatever this says (joinChunks), its big pairs go to the builder
       maxFileSize: build ? BIG_FILE : MAX_FILE,
       maxRequestSize: 64 * 1024 * 1024,
       concurrency: 4,
@@ -211,7 +211,7 @@ export async function handleSentryApi(
     if (missing.length || !chunks.length) return json({ state: 'not_found', missingChunks: missing })
     try {
       const bytes = await joinChunks(env.FILES, chunks, body.checksum)
-      const debugIds = await storeBundle(env, symbolic, ids, body.checksum, body.version, body.dist, bytes, now)
+      const debugIds = await storeBundle(env, symbolic, build, ids, body.checksum, body.version, body.dist, bytes, now)
       for (const id of ids) forgetMissing(id)
       ctx.waitUntil(env.FILES.delete(chunks.map(chunkKey)))
       if (debugIds.length) for (const id of ids) ctx.waitUntil(reprocess(id, debugIds))

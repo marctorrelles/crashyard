@@ -17,6 +17,15 @@ export const BIG_FILE = 512 * 1024 * 1024
 // cache in the isolate, so it stops at MAX_PROGUARD_CACHE: a 112 MB mapping makes 48 MB, read in 50 MB of Wasm
 export const PROGUARD_WORKER = 8 * 1024 * 1024
 export const MAX_PROGUARD_CACHE = 64 * 1024 * 1024
+// A minified file and its source map make a SourceMapCache in 10 to 14 times the two in Wasm (a 3.4 MB pair took
+// 45 MB, Caliu's worker of 20.4 MB 207 MB), so a pair past SOURCEMAP_WORKER is the builder's. A lookup holds the cache
+// in the shared module, so it stops at MAX_SOURCEMAP_CACHE: Caliu's worker makes 21.6 MB. A cache is 1.06 to 1.7 times
+// its pair, so a pair past MAX_SOURCEMAP_PAIR is refused before it's unzipped, and the rest when the builder says
+export const SOURCEMAP_WORKER = 4 * 1024 * 1024
+export const MAX_SOURCEMAP_CACHE = 32 * 1024 * 1024
+export const MAX_SOURCEMAP_PAIR = 30 * 1024 * 1024
+// Megabytes with one decimal, rounded up, so a pair just past a limit doesn't read as at it
+const mb = (bytes: number) => Math.ceil((bytes / 1024 / 1024) * 10) / 10
 /** Asks the builder's container: a path and the file as the body */
 export type Build = (path: string, body: ReadableStream, size: number) => Promise<Response>
 
@@ -361,6 +370,39 @@ async function insertRows(
   return stored
 }
 
+/** Parts one after the other as one stream of known length, for a request's body or an R2 put: never copied into one
+ *  buffer (a Blob copies its parts). A write that fails is the reader's to report */
+function concatenated(parts: Uint8Array[]) {
+  const { readable, writable } = new FixedLengthStream(parts.reduce((n, p) => n + p.length, 0))
+  const writer = writable.getWriter()
+  ;(async () => {
+    for (const part of parts) await writer.write(part)
+    await writer.close()
+  })().catch(() => {})
+  return readable
+}
+
+const tooBig = (name: string, what: string, size: number, max: number) =>
+  `${name} is too big to read crash reports with. ${what} is ${mb(size)} MB and crashyard can hold ${max / 1024 / 1024} MB.`
+
+/** A big pair's SourceMapCache, made by the builder from the minified file then its map, sent afresh on each try */
+async function builtSourceMapCache(build: Build, name: string, minified: Uint8Array, map: Uint8Array) {
+  const answer = await ask(
+    build,
+    `/sourcemapcache?minified=${minified.length}`,
+    () => concatenated([minified, map]),
+    minified.length + map.length,
+  )
+  const length = Number(answer.headers.get('x-length'))
+  if (length > MAX_SOURCEMAP_CACHE) {
+    await answer.body?.cancel()
+    throw new Error(tooBig(name, 'Its lookup table', length, MAX_SOURCEMAP_CACHE))
+  }
+  const cache = new Uint8Array(await answer.arrayBuffer())
+  if (!length || cache.length !== length) throw new Error('the SymCache builder sent no SourceMapCache')
+  return cache
+}
+
 type Manifest = {
   files?: Record<string, { url?: string; type?: string; headers?: Record<string, string> }>
   release?: string
@@ -368,10 +410,11 @@ type Manifest = {
 }
 
 /** Stores an artifact bundle: a SourceMapCache for each minified file with its map, indexed by debug id and URL.
- * Returns the debug ids in it */
+ * A pair past SOURCEMAP_WORKER goes to the builder, when there's one. Returns the debug ids in it */
 export async function storeBundle(
   env: { DB: D1Database; FILES: R2Bucket },
   symbolic: () => Promise<Symbolic>,
+  build: Build | undefined,
   projectIds: number[],
   checksum: string,
   release: string | undefined,
@@ -379,9 +422,17 @@ export async function storeBundle(
   file: Uint8Array,
   now: number,
 ): Promise<string[]> {
-  const entries = unzipSync(file)
-  if (!entries['manifest.json']) throw new Error('not an artifact bundle: no manifest.json')
-  const manifest = JSON.parse(strFromU8(entries['manifest.json'])) as Manifest
+  // The zip's directory gives each file's size: only the manifest is unzipped now, and each pair later on its own, so
+  // a bundle's files are never all held at once
+  const sizes = new Map<string, number>()
+  const manifestJson = unzipSync(file, {
+    filter: (f) => {
+      sizes.set(f.name, f.originalSize)
+      return f.name === 'manifest.json'
+    },
+  })['manifest.json']
+  if (!manifestJson) throw new Error('not an artifact bundle: no manifest.json')
+  const manifest = JSON.parse(strFromU8(manifestJson)) as Manifest
   const files = Object.entries(manifest.files ?? {}).map(([path, f]) => {
     const headers = Object.fromEntries(Object.entries(f.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
     return {
@@ -405,22 +456,40 @@ export async function storeBundle(
     })
     .filter(
       (p): p is { min: (typeof files)[number]; map: (typeof files)[number] } =>
-        !!p.map && !!entries[p.min.path] && !!entries[p.map.path],
+        !!p.map && sizes.has(p.min.path) && sizes.has(p.map.path),
     )
-  const s = pairs.length ? await symbolic() : undefined
+    .map((p) => ({ ...p, size: sizes.get(p.min.path)! + sizes.get(p.map.path)! }))
+  const name = (p: (typeof pairs)[number]) => p.min.url ?? p.min.path
+  const huge = pairs.find((p) => p.size > MAX_SOURCEMAP_PAIR)
+  if (huge) throw new Error(tooBig(name(huge), 'With its source map it', huge.size, MAX_SOURCEMAP_PAIR))
+  const big = pairs.find((p) => p.size > SOURCEMAP_WORKER)
+  if (big && !build)
+    throw new Error(
+      `${name(big)} and its source map are ${mb(big.size)} MB together. crashyard processes up to ${SOURCEMAP_WORKER / 1024 / 1024} MB of them itself, and bigger ones need the SymCache builder. See docs/deploying.md.`,
+    )
+  const unzip = (p: (typeof pairs)[number]) => {
+    const entries = unzipSync(file, { filter: (f) => f.name === p.min.path || f.name === p.map.path })
+    return [entries[p.min.path], entries[p.map.path]] as const
+  }
+  // Each cache is held until the put, as the packed object's length must be known before it starts
+  const built: Uint8Array[] = []
+  // The builder's first, so the Wasm module's memory isn't held while a big pair is
+  for (const [i, p] of pairs.entries())
+    if (p.size > SOURCEMAP_WORKER) built[i] = await builtSourceMapCache(build!, name(p), ...unzip(p))
+  if (pairs.some((p) => p.size <= SOURCEMAP_WORKER)) {
+    const s = await symbolic()
+    for (const [i, p] of pairs.entries()) if (p.size <= SOURCEMAP_WORKER) built[i] = s.sourcemapcache(...unzip(p))
+  }
   // Every file's SourceMapCache packed into one object, each read back by its range: one put a cache would queue
   // behind the Worker's six connections, and a server build's two hundred of them held an upload half a minute
-  const built = pairs.map((p) => s!.sourcemapcache(entries[p.min.path], entries[p.map.path]))
   const cacheKey = `smcaches/${checksum}`
-  const packed = new Uint8Array(built.reduce((n, b) => n + b.length, 0))
   let offset = 0
   const caches = pairs.map((p, i) => {
-    packed.set(built[i], offset)
     offset += built[i].length
     return { ...p, offset: offset - built[i].length, length: built[i].length }
   })
   const fileKey = `bundles/${checksum}`
-  await Promise.all([env.FILES.put(fileKey, file), caches.length && env.FILES.put(cacheKey, packed)])
+  await Promise.all([env.FILES.put(fileKey, file), caches.length && env.FILES.put(cacheKey, concatenated(built))])
   for (const projectId of projectIds) {
     const bundle = await env.DB.prepare(
       `INSERT INTO artifact_bundles (project_id, checksum, release, dist, file_key, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)

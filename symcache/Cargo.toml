@@ -30,3 +30,9 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# The container's builder (src/bin/builder.rs): a panic while converting unwinds, so it's answered as a refusal and
+# the server keeps running. The Wasm module keeps aborting
+[profile.container]
+inherits = "release"
+panic = "unwind"
