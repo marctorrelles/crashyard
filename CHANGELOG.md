@@ -3,6 +3,13 @@
 Every change worth knowing, newest first. Versions follow [Semantic Versioning](https://semver.org/). Release notes are
 written from the commit messages, and a release whose migration changes data says so at its top.
 
+## [0.4.2](https://github.com/marctorrelles/crashyard/compare/v0.4.1...v0.4.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **symbols:** convert big source maps in the SymCache builder ([#55](https://github.com/marctorrelles/crashyard/issues/55)) ([a01d142](https://github.com/marctorrelles/crashyard/commit/a01d142739e086f412f00277f17563816fffb1b1))
+
 ## [0.4.1](https://github.com/marctorrelles/crashyard/compare/v0.4.0...v0.4.1) (2026-11-24)
 
 
