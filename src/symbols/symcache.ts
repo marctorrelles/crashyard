@@ -191,20 +191,19 @@ export async function symbolic(module: WebAssembly.Module) {
         w.dealloc(mPtr, mLen)
       }
     },
-    /** 0-based [line, column] positions in the minified file to where they came from */
-    sourcemapLookup(cache: Uint8Array, positions: [number, number][]): SourceLocation[] {
+    /** 0-based [line, column] positions in the minified file to where they came from, through a loaded
+     *  SourceMapCache */
+    sourcemapLookup(cache: Loaded, positions: [number, number][]): SourceLocation[] {
       const raw = new Uint8Array(positions.length * 8)
       const view = new DataView(raw.buffer)
       positions.forEach(([line, column], i) => {
         view.setUint32(i * 8, line, true)
         view.setUint32(i * 8 + 4, column, true)
       })
-      const [ptr, len] = put(cache)
       const [pPtr, pLen] = put(raw)
       try {
-        return json(take(w.sourcemap_lookup(ptr, len, pPtr, pLen)))
+        return json(take(w.sourcemap_lookup(cache.ptr, cache.len, pPtr, pLen)))
       } finally {
-        w.dealloc(ptr, len)
         w.dealloc(pPtr, pLen)
       }
     },
