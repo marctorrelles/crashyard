@@ -127,7 +127,7 @@
   (Assign to: the viewer, marked "you", then `assignees`; Unassign), `TrackerMenu` (Track issue: Create GitHub issue, only
   for a github.com `repo_url`, `<repo>/issues/new` with title and body; Create Linear issue,
   `https://linear.app/new` with title and description; Link issue…, a dialog for the address; Unlink issue; a linked one is a button before it, named by its
-  host) and `trackerText` (the title, then the culprit, the crashyard link and the top 5 frames, newest first).
+  host) and `trackerText` (the title, then the culprit, `metaOf`'s labels joined by `·`, the crashyard link and the top 5 frames, newest first).
   `LinkIssueDialog` is Link issue's, for Track and More. `ActionPrompt`: a notification link's Resolve, Ignore
   (until it escalates) or Assign to me (`?do=` on the issue page), asked once more in a dialog, or "It's already
   resolved." with Close; the dashboard's toasts. `IssueMoreMenu`, on a phone only: everything in the header
@@ -136,7 +136,7 @@
 - `priority.tsx`: `PriorityBadge`, an issue's priority as a badge (high red, medium amber, low muted) that opens a
   menu to change it, above a list row's link, 40 px on a phone; `PRIORITY_LABELS`.
 - `event-view.tsx` (its grids `grid-cols-1`, a `minmax(0, 1fr)` column, so a long line scrolls inside it and never
-  widens it over the issue's Tags, as Safari did with `auto`): an event as Sentry shows it: exception and stack (newest frame first, or oldest by the viewer's
+  widens it over the issue's Tags, as Safari did with `auto`): an event as Sentry shows it: exception (its type, value, and chips for the mechanism, handled, and `metaOf`'s NSError domain and code, signal, Mach exception and errno) and stack (newest frame first, or oldest by the viewer's
   `stackOrder`, the crashing frame open; my code first, other frames folded unless `showOtherFrames`, context
   lines; a frame with a link, from `frameLinks` by its indexes in the event, has a button opening its line in the
   repository, 40 px on a phone; `Stack` folds a list of frames), then "Other threads" ("Threads" without an exception)

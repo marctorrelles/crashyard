@@ -1,6 +1,7 @@
 // A Sentry event (https://develop.sentry.dev/sdk/data-model/event-payloads/) as the SDKs send it, turned into the one
 // shape crashyard stores: its exceptions and their frames, the title and culprit, tags, contexts and breadcrumbs,
 // with secrets scrubbed and the user reduced to a hash.
+import { shown } from './meta'
 import { scrub, scrubText } from './scrub'
 import { hashUser, userKeysOf } from '../search/user'
 
@@ -28,6 +29,10 @@ export type ExceptionValue = {
   mechanism?: string
   synthetic?: boolean // made by the SDK to carry a stack (captureMessage), not thrown
   nsError?: { domain?: string; code?: number | string } // an NSError's, from `mechanism.meta.ns_error`
+  // The rest of `mechanism.meta`, as sentry-cocoa and sentry-native send it: what a native crash or a C call says
+  signal?: Meta // number, code, name, code_name
+  machException?: Meta // exception, code, subcode, name
+  errno?: Meta // number, name
   // An exception group (Python's ExceptionGroup, JavaScript's AggregateError): this one's id, its parent's, and
   // whether it is a group itself, from the mechanism
   exceptionId?: number
@@ -35,6 +40,18 @@ export type ExceptionValue = {
   isGroup?: boolean
   frames: Frame[] // oldest first: the last frame is where it happened
 }
+export type Meta = Partial<Record<string, string | number>>
+/** The string and number fields of a meta part, strings to 100 characters; none when there are none */
+function metaPart(v: unknown, keys: string[]): Meta | undefined {
+  const o = obj(v)
+  const out: Meta = {}
+  for (const k of keys) {
+    const x = shown(o[k])
+    if (x !== undefined) out[k] = x
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 /** The HTTP request an event happened in, scrubbed: headers as pairs, the body as text of 8 KB at most */
 export type RequestInfo = { method?: string; url?: string; query?: string; headers?: [string, string][]; body?: string }
 /** A thread at the time of the event. The one whose stack is the exception's keeps no frames of its own */
@@ -158,7 +175,8 @@ function exceptionsOf(event: Json, threads: Json[], used: Set<Json>): ExceptionV
     // Either way the thread's stack is the exception's: it's kept once, there
     if (frames.length && thread) used.add(thread)
     const mechanism = obj(e.mechanism)
-    const nsError = obj(obj(mechanism.meta).ns_error)
+    const meta = obj(mechanism.meta)
+    const nsError = obj(meta.ns_error)
     const code = nsError.code
     return {
       type: str(e.type) ?? 'Error',
@@ -167,6 +185,7 @@ function exceptionsOf(event: Json, threads: Json[], used: Set<Json>): ExceptionV
       handled: typeof mechanism.handled === 'boolean' ? mechanism.handled : undefined,
       mechanism: str(mechanism.type),
       synthetic: mechanism.synthetic === true || undefined,
+      // As sent, for grouping v2: cleaned only where it's shown (`shown`, meta.ts), so no fingerprint moves
       nsError:
         str(nsError.domain) || typeof code === 'number' || typeof code === 'string'
           ? {
@@ -174,6 +193,9 @@ function exceptionsOf(event: Json, threads: Json[], used: Set<Json>): ExceptionV
               code: typeof code === 'number' || typeof code === 'string' ? code : undefined,
             }
           : undefined,
+      signal: metaPart(meta.signal, ['number', 'code', 'name', 'code_name']),
+      machException: metaPart(meta.mach_exception, ['exception', 'code', 'subcode', 'name']),
+      errno: metaPart(meta.errno, ['number', 'name']),
       exceptionId: num(mechanism.exception_id),
       parentId: num(mechanism.parent_id),
       isGroup: mechanism.is_exception_group === true || undefined,
@@ -347,14 +369,16 @@ export async function normalizeEvent(
   const rawLevel = (str(event.level) ?? 'error').toLowerCase()
   const level = LEVELS.has(rawLevel) ? rawLevel : (LEVEL_ALIASES[rawLevel] ?? 'error')
   const transaction = str(event.transaction)
-  // A synthetic exception is titled by its message alone, as Sentry does
+  // A synthetic exception is titled by its message alone, as Sentry does; an NSError without a value by its code
   const title = main
     ? cut(
         main.synthetic && main.value
           ? main.value.split('\n')[0]
           : main.value
             ? `${main.type}: ${main.value.split('\n')[0]}`
-            : main.type,
+            : shown(main.nsError?.code) !== undefined
+              ? `${main.type} (Code: ${shown(main.nsError?.code)})`
+              : main.type,
         200,
       )
     : cut(message.split('\n')[0] || transaction || '<unlabeled event>', 200)

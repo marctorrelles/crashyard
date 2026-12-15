@@ -136,5 +136,7 @@ signature; `/mcp` comes after sign-in.
   `tokenRole`: a read token is a viewer, a change token at most a member. The tools marked `changes` answer an
   `isError` result for a role below member, saying so (`handleMcp`'s fourth argument, the token's sentence by default; the
   demo's, `src/demo.ts`, which answers `/mcp` without a token as its viewer). `mcp.test.ts`: every read tool on a small database and on an
-  empty one, every change tool refused to a read token and applied for a member. See docs/mcp.md. `get_issue` ends
+  empty one, every change tool refused to a read token and applied for a member. See docs/mcp.md. `get_issue` shows the latest event's exceptions, each
+  `Type: value` (the value left out when empty), then `metaOf`'s labels joined by `·` (NSError domain and code,
+  signal, Mach exception, errno), then the stack; it ends
   with the issue's suspect commits (`suspectCommits`), when there are any.

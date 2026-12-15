@@ -6,6 +6,7 @@ import { type Attachment, Attachments } from '@/components/attachments'
 import { usePreferences } from '@/components/shell'
 import { Time } from '@/components/time'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
+import { metaOf } from '@/ingest/meta'
 import type { Breadcrumb, ExceptionValue, Frame, NormalizedEvent, RequestInfo, Thread } from '@/ingest/event'
 import { cn } from '@/lib/utils'
 
@@ -143,6 +144,11 @@ function Exception({ exception: e, link }: { exception: ExceptionValue; link: (f
           {e.value && <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">{e.value}</p>}
           <p className="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
             {e.mechanism && <span className="rounded bg-muted px-1.5 py-0.5">mechanism: {e.mechanism}</span>}
+            {metaOf(e).map((m) => (
+              <span key={m} className="rounded bg-muted px-1.5 py-0.5 break-all">
+                {m}
+              </span>
+            ))}
             {e.handled !== undefined && (
               <span
                 className={cn('rounded px-1.5 py-0.5', e.handled ? 'bg-muted' : 'bg-destructive/10 text-destructive')}
