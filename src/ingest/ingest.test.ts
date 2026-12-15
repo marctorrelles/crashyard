@@ -7,8 +7,10 @@ import { projectKey } from './auth'
 import { readBody } from './body'
 import { EnvelopeError, MAX_ITEMS, parseEnvelope, payloadJson } from './envelope'
 import { eventIdOf, normalizeEvent, timestampOf } from './event'
+import { metaOf } from './meta'
 import { FORWARDED, sentryTarget } from './forward'
-import { fingerprintOf, mask } from './grouping'
+import { componentsV2, fingerprintOf, fingerprintV2, mask } from './grouping'
+import { NO_RULES } from './rules'
 import { retryPending } from './retry'
 import { loadExtraFields, scrub, scrubText, setExtraFields } from './scrub'
 import { memoryR2, sqliteD1 } from '../../test/fakes'
@@ -103,6 +105,91 @@ describe('events', () => {
     expect(e.tags['user.id']).toBeUndefined()
     expect(e.userHash).toMatch(/^[0-9a-f]{32}$/)
     expect(e.debugImages.length).toBe(12)
+  })
+
+  it('keeps an NSError’s domain and code, and titles it by its code when its value is empty', async () => {
+    // sentry-cocoa 8's capture(error:) for a Swift error, after an app's beforeSend blanked the value and dropped
+    // mechanism.data, as Merla's does
+    const e = await normalizeEvent({
+      event_id: 'b3a1c8e2f00d4c6aa1d2e3f4a5b6c7d8',
+      platform: 'cocoa',
+      level: 'error',
+      release: 'app.merla.Merla@1.0+11',
+      exception: {
+        values: [
+          {
+            type: 'MerlaCloud.StoreSync.Failure',
+            value: '',
+            mechanism: {
+              type: 'NSError',
+              handled: true,
+              meta: { ns_error: { code: 3, domain: 'MerlaCloud.StoreSync.Failure' } },
+            },
+          },
+        ],
+      },
+      threads: { values: [{ id: 0, current: true, name: 'main' }] },
+    })
+    expect(e.title).toBe('MerlaCloud.StoreSync.Failure (Code: 3)')
+    const x = e.exceptions[0]
+    expect(x.nsError).toEqual({ domain: 'MerlaCloud.StoreSync.Failure', code: 3 })
+    expect(metaOf(x)).toEqual(['NSError domain: MerlaCloud.StoreSync.Failure', 'NSError code: 3'])
+    // Another code of the same domain is another issue, as in Sentry: grouping v2 reads type, domain and code
+    const other = await normalizeEvent({
+      exception: {
+        values: [
+          {
+            type: 'MerlaCloud.StoreSync.Failure',
+            value: '',
+            mechanism: { type: 'NSError', meta: { ns_error: { code: 4, domain: 'MerlaCloud.StoreSync.Failure' } } },
+          },
+        ],
+      },
+    })
+    expect(other.title).toBe('MerlaCloud.StoreSync.Failure (Code: 4)')
+    expect(componentsV2(e, NO_RULES)).toEqual(['MerlaCloud.StoreSync.Failure', 'MerlaCloud.StoreSync.Failure', '3'])
+    expect(await fingerprintV2(other, NO_RULES)).not.toBe(await fingerprintV2(e, NO_RULES))
+  })
+
+  it('keeps a native crash’s signal, Mach exception and errno', async () => {
+    const e = await normalizeEvent(event('ios-crash'))
+    expect(metaOf(e.exceptions.at(-1)!)).toEqual([
+      'signal: SIGSEGV (11)',
+      'signal code: SEGV_NOOP (0)',
+      'Mach exception: EXC_BAD_ACCESS (1)',
+      'Mach code: 1',
+      'Mach subcode: 0x0',
+    ])
+    const errno = await normalizeEvent({
+      exception: {
+        values: [{ type: 'IOError', mechanism: { type: 'x', meta: { errno: { number: 2, name: 'ENOENT' } } } }],
+      },
+    })
+    expect(metaOf(errno.exceptions[0])).toEqual(['errno: ENOENT (2)'])
+  })
+
+  it('shows only what reads as a value of what mechanism.meta sends', async () => {
+    const meta = (m: object, value = '') =>
+      normalizeEvent({ exception: { values: [{ type: 'E', value, mechanism: { type: 'NSError', meta: m } }] } })
+    // An empty or blank code, a boolean, a negative or fractional subcode, multi-line and long text
+    const blank = await meta({ ns_error: { code: '  ', domain: 'D' }, signal: { name: true, number: 6 } })
+    expect(blank.title).toBe('E')
+    expect(metaOf(blank.exceptions[0])).toEqual(['NSError domain: D', 'signal: 6'])
+    const odd = await meta({
+      ns_error: { code: '3\nmore', domain: 'x'.repeat(300) },
+      mach_exception: { name: 'EXC', subcode: -5, code: 1.5 },
+    })
+    expect(odd.title).toBe('E (Code: 3)')
+    expect(metaOf(odd.exceptions[0])).toEqual([
+      `NSError domain: ${'x'.repeat(99)}…`,
+      'NSError code: 3',
+      'Mach exception: EXC',
+      'Mach code: 1.5',
+      'Mach subcode: -5',
+    ])
+    // Code 0 counts, and a value wins over the code in the title
+    expect((await meta({ ns_error: { code: 0 } })).title).toBe('E (Code: 0)')
+    expect((await meta({ ns_error: { code: 0 } }, 'Code: 0')).title).toBe('E: Code: 0')
   })
 
   it('keeps every thread of an iOS crash, the crashed one first with its stack on the exception', async () => {

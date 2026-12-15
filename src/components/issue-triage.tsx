@@ -40,6 +40,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { UnmergeDialog, useIssueChange } from '@/components/issue-actions'
+import { metaOf } from '@/ingest/meta'
 import { PRIORITY_LABELS } from '@/components/priority'
 import { assignIssue, bookmarkIssue, changeIssues, linkIssue } from '@/fns'
 import type { NormalizedEvent } from '@/ingest/event'
@@ -122,8 +123,10 @@ export function trackerText(issue: Issue, event: NormalizedEvent | null, url: st
       const where = [f.filename ?? f.module, f.lineno].filter((x) => x !== undefined).join(':')
       return `    ${f.function ?? f.instructionAddr ?? '?'}${where ? ` at ${where}` : ''}`
     })
+  const meta = main ? metaOf(main) : []
   const body = [
     issue.culprit && `Culprit: \`${issue.culprit}\``,
+    meta.length > 0 && meta.join(' · '),
     `crashyard: ${url}`,
     frames.length ? `\nTop frames, most recent first:\n\n${frames.join('\n')}` : '',
   ]

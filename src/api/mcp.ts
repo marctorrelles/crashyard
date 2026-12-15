@@ -13,6 +13,7 @@ import { type Role, reaches } from '../data/people'
 import { deploysOf, listReleases, releaseDiff, releaseHealth } from '../data/releases'
 import { releaseCommits } from '../data/source'
 import * as status from '../data/status'
+import { metaOf } from '../ingest/meta'
 import type { NormalizedEvent } from '../ingest/event'
 import { PRIORITIES, type Priority } from '../ingest/priority'
 import favicon from '../favicon.svg?url'
@@ -110,7 +111,8 @@ function issueText(d: NonNullable<Awaited<ReturnType<typeof issues.getIssue>>>, 
     for (const e of [...event.exceptions].reverse()) {
       lines.push(
         '',
-        `${e.type}: ${e.value}${e.handled === false ? ' (not handled)' : ''}`,
+        `${e.type}${e.value ? `: ${e.value}` : ''}${e.handled === false ? ' (not handled)' : ''}`,
+        ...(metaOf(e).length ? [metaOf(e).join(' · ')] : []),
         'Stack, most recent call first (* = app code):',
       )
       for (const f of [...e.frames].reverse().slice(0, 40)) {

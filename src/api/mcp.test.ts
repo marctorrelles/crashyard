@@ -132,6 +132,27 @@ describe('MCP for agents', () => {
     expect((await call(db, 'list_releases', { project: 'nope' })).text).toMatch(/No project nope/)
   })
 
+  it('shows an NSError’s domain and code, and a native crash’s signal, in get_issue', async () => {
+    const db = sqliteD1()
+    db.sqlite.exec(`INSERT INTO projects (id, slug, name, public_key, created_at) VALUES (1, 'app', 'App', 'k', 0);`)
+    const event = await normalizeEvent({
+      exception: {
+        values: [
+          {
+            type: 'MerlaCloud.StoreSync.Failure',
+            value: '',
+            mechanism: { type: 'NSError', meta: { ns_error: { code: 3, domain: 'MerlaCloud.StoreSync.Failure' } } },
+          },
+        ],
+      },
+    })
+    const id = (await storeEvent(db, { id: 1, slug: 'app', name: 'App' } as Project, event, 'ns'))!.issue.id
+    const { text } = await call(db, 'get_issue', { id }, 'viewer')
+    expect(text).toMatch(
+      /MerlaCloud\.StoreSync\.Failure \(Code: 3\)[\s\S]*\nMerlaCloud\.StoreSync\.Failure\nNSError domain: MerlaCloud\.StoreSync\.Failure · NSError code: 3\n/,
+    )
+  })
+
   it("searches issues as the token's person: is:bookmarked and assigned:me are theirs", async () => {
     const { db, ids } = await seeded()
     db.sqlite.exec(`INSERT INTO bookmarks (email, issue_id) VALUES ('ada@example.com', ${ids[1]})`)

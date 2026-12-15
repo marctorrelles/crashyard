@@ -37,7 +37,18 @@ order.
   For grouping v2 it also keeps a logged message's `template` (`logentry.message` when sent apart from `formatted`),
   an exception's `nsError` (`mechanism.meta.ns_error` domain and code), `exceptionId`, `parentId` and `isGroup` (the
   mechanism's, for exception groups) and a frame's own `platform`; a frame with `data.sourcemap` (mapped before it
-  came, as Sentry's own events are) is `symbolicated`.
+  came, as Sentry's own events are) is `symbolicated`. The rest of `mechanism.meta` is kept for reading, not
+  grouping: `signal` (number, code, name, code_name), `machException` (`mach_exception`: exception, code, subcode,
+  name) and `errno` (number, name), each value as `shown` (meta.ts) leaves it: a finite number, or a string's first
+  line to 100 characters, never a boolean or blank text (`metaPart`). `nsError` stays as sent, as grouping v2 reads
+  it, and is passed through `shown` only where it's shown. `meta.ts`'s `metaOf` labels them all, NSError's included,
+  in Sentry's words (`signal: SIGSEGV (11)`, a Mach subcode in hex when it's a whole number from 0 up), for the event
+  page, the MCP tools and a tracker's new issue (its own file, so the dashboard's bundle doesn't import the
+  scrubber). An NSError without a value is titled `Type (Code: n)`: sentry-cocoa
+  puts the code in the value itself (`Code: n`, after the debug description when there is one), so an app's
+  `beforeSend` that blanks the value (it can carry user text) would leave the title the bare type. Checked against
+  Sentry's NSError grouping fixture (`exception-cocoa-nserror.json`) and sentry-cocoa crash reports' `signal` and
+  `mach_exception` (`test/fixtures/events/ios-crash.json`).
 - `grouping.ts`: the fingerprint, by version (`HASHERS`, version → `(event, rules) => hash`, pure: neither changes
   the event). `GROUPING_VERSION` is 2.
   - Version 1 (`fingerprintOf`, `fingerprintV1`): crashyard's first, unchanged. Exception type + the top 5 in-app
