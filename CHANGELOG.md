@@ -3,6 +3,13 @@
 Every change worth knowing, newest first. Versions follow [Semantic Versioning](https://semver.org/). Release notes are
 written from the commit messages, and a release whose migration changes data says so at its top.
 
+## [0.4.3](https://github.com/marctorrelles/crashyard/compare/v0.4.2...v0.4.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ingest:** show an exception's NSError code, signal and Mach exception ([#60](https://github.com/marctorrelles/crashyard/issues/60)) ([43c28d3](https://github.com/marctorrelles/crashyard/commit/43c28d34dc9f321920064280ce08816cf77f7aec))
+
 ## [0.4.2](https://github.com/marctorrelles/crashyard/compare/v0.4.1...v0.4.2) (2026-12-12)
 
 
