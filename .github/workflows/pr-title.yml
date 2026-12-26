@@ -1,7 +1,7 @@
 # Pull request titles follow Conventional Commits (fix:, feat:, …): they become the squashed commit and the changelog
 name: PR title
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize]
 permissions:
   pull-requests: read
