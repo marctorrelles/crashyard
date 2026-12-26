@@ -14,8 +14,8 @@ Tests that run the worker. Unit tests live beside the code (`src/**/*.test.ts`).
   only what `src/` calls.
 - `dev.ts`: `startDev(port, state)`: a dev server with its own state, wiped each run, and project 1 (`e2e`), whose
   key `KEY` 0013's trigger puts in `project_keys`.
-- `uploads.e2e.test.ts`: sentry-cli 3.8 uploading a dSYM (after the crash that needed it: re-symbolicated and
-  regrouped), source maps (`sourcemaps inject` then `upload`), a ProGuard mapping, and `releases set-commits --local`
+- `uploads.e2e.test.ts`: sentry-cli 4.9 uploading a dSYM (after the crash that needed it: re-symbolicated and
+  regrouped), source maps (`sourcemaps inject` then `upload`), a ProGuard mapping, and `releases set-commits`
   from a git repository made in the test (`GIT_DIR`: the second release gets only the commits since the first, and
   each commit's files and their A or D land in `commit_files`), `deploys new` and `deploys list` (`-t` as start and
   finish), and a

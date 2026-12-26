@@ -186,13 +186,14 @@ Add the project's repository in its settings, under Stack traces, then Repositor
 
 ```sh
 sentry-cli releases new -p <project slug> "$RELEASE"
-sentry-cli releases set-commits "$RELEASE" --local --initial-depth 100000
+sentry-cli releases set-commits "$RELEASE" --initial-depth 100000
 ```
 
 Each release then lists its commits since the previous one, and stack frames open their line at the release's commit.
 
 crashyard learns which files exist from the commits it receives. That's why the first upload sends the full history,
-and later ones only send the commits since the previous release. crashyard never reads the repository itself, so a
+and later ones only send the commits since the previous release. Don't add `--local`: from sentry-cli 4 it sends the
+whole history with every release. crashyard never reads the repository itself, so a
 private repository needs no token. The links open for anyone who has access to it.
 
 An issue then shows its suspect commits: the commits in its first release that changed a file in its stack. A commit

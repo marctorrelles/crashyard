@@ -197,7 +197,7 @@ describe('readable stacks, uploaded with sentry-cli', () => {
     ])
   })
 
-  it('keeps a release’s commits, and the files they leave, from set-commits --local', async () => {
+  it('keeps a release’s commits, and the files they leave, from set-commits', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'crashyard-git-'))
     const git = (...args: string[]) =>
       execFileSync('git', ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', ...args], { cwd: repo })
@@ -219,10 +219,10 @@ describe('readable stacks, uploaded with sentry-cli', () => {
     const head1 = commit('Second', { 'apple/Sync.swift': 'c' })
     const inRepo = (...args: string[]) => cliIn(join(repo, '.git'), ...args)
     inRepo('releases', 'new', '-p', 'e2e', 'app@1')
-    inRepo('releases', 'set-commits', 'app@1', '--local', '--initial-depth', '1000')
+    inRepo('releases', 'set-commits', 'app@1', '--initial-depth', '1000')
     const head2 = commit('Third\n\nWith a body', { 'old.txt': null, 'web/app.ts': 'd' })
     inRepo('releases', 'new', '-p', 'e2e', 'app@2')
-    inRepo('releases', 'set-commits', 'app@2', '--local', '--initial-depth', '1000')
+    inRepo('releases', 'set-commits', 'app@2', '--initial-depth', '1000')
 
     const commits = (version: string) =>
       dev.db
