@@ -64,7 +64,7 @@ export async function health(env: { DB: D1Database; FILES: R2Bucket }, now: numb
       .prepare(
         `SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM events e JOIN projects p ON p.id = e.project_id
            WHERE e.received < ?1 - p.event_retention_days * 86400000 LIMIT ?2)) AS events,
-         (SELECT COUNT(*) FROM (SELECT 1 FROM logs l JOIN projects p ON p.id = l.project_id
+         (SELECT COUNT(*) FROM (SELECT 1 FROM projects p CROSS JOIN logs l ON l.project_id = p.id
            WHERE l.timestamp < ?1 - p.log_retention_days * 86400000 LIMIT ?2)) AS logs`,
       )
       .bind(now, BACKLOG_CAP),

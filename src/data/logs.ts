@@ -306,6 +306,8 @@ export async function logGroups(db: D1Database, opts: Search & { groupBy: string
  * The hourly cron: logs past their project's retention, 1000 at a time until none are left or the deadline, and the
  * hours of `log_hours` wholly past it
  */
+// CROSS JOIN, here and in the other prunes: SQLite keeps its order, so each project's old rows are found by an index on
+// (project_id, time) instead of reading the whole table every hour
 export async function pruneLogs(db: D1Database, now: number, deadline = Date.now() + PRUNE_BUDGET) {
   const logs = await inBatches(
     deadline,
@@ -313,7 +315,7 @@ export async function pruneLogs(db: D1Database, now: number, deadline = Date.now
       (
         await db
           .prepare(
-            `DELETE FROM logs WHERE id IN (SELECT l.id FROM logs l JOIN projects p ON p.id = l.project_id
+            `DELETE FROM logs WHERE id IN (SELECT l.id FROM projects p CROSS JOIN logs l ON l.project_id = p.id
              WHERE l.timestamp < ? - p.log_retention_days * 86400000 LIMIT 1000)`,
           )
           .bind(now)

@@ -497,7 +497,9 @@ export async function runMonitors(
 /** The daily cron: uptime results after 30 days, check-ins after 90 */
 export async function pruneMonitors(db: D1Database, now: number) {
   await db.batch([
-    db.prepare('DELETE FROM uptime_results WHERE at < ?').bind(now - 30 * 1440 * MINUTE),
+    db
+      .prepare('DELETE FROM uptime_results WHERE monitor_id IN (SELECT id FROM monitors) AND at < ?')
+      .bind(now - 30 * 1440 * MINUTE),
     db.prepare('DELETE FROM check_ins WHERE started < ?').bind(now - 90 * 1440 * MINUTE),
   ])
 }

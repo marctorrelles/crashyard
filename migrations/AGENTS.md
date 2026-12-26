@@ -144,3 +144,5 @@ is the one migrated; its `migrations_dir` is rewritten to `../../migrations` the
   always writes the value, 7 from `PROJECT_DEFAULTS`, so only a row inserted by hand without one (`pnpm seed`, the
   tests' fixtures) still gets 90. A worker from before prunes by the column as it did, so with 7 from the next
   hour, and a rollback doesn't bring 90 back.
+- `0044_actions_time.sql`: `actions_time`, by project and time, for `pruneActions`: `actions_name` has the name between
+  the two, so it read every action each hour. One more index row written per action. A worker from before ignores it.
