@@ -435,8 +435,8 @@ export async function pruneEvents(db: D1Database, now: number, files?: R2Bucket,
       await db
         .prepare(
           `DELETE FROM event_hours WHERE (issue_id, hour, level, release, environment) IN (
-             SELECT h.issue_id, h.hour, h.level, h.release, h.environment FROM event_hours h
-             JOIN projects p ON p.id = h.project_id WHERE h.hour < ? - p.event_retention_days * 86400000 - 3600000 LIMIT 1000)`,
+             SELECT h.issue_id, h.hour, h.level, h.release, h.environment FROM projects p
+             CROSS JOIN event_hours h ON h.project_id = p.id WHERE h.hour < ? - p.event_retention_days * 86400000 - 3600000 LIMIT 1000)`,
         )
         .bind(now)
         .run(),
@@ -460,8 +460,8 @@ export async function pruneEvents(db: D1Database, now: number, files?: R2Bucket,
       await db
         .prepare(
           `DELETE FROM session_users_daily WHERE (project_id, release, environment, day, did_hash) IN (
-             SELECT s.project_id, s.release, s.environment, s.day, s.did_hash FROM session_users_daily s
-             JOIN projects p ON p.id = s.project_id
+             SELECT s.project_id, s.release, s.environment, s.day, s.did_hash FROM projects p
+             CROSS JOIN session_users_daily s ON s.project_id = p.id
              WHERE s.day < strftime('%Y-%m-%d', (? - p.event_retention_days * 86400000) / 1000, 'unixepoch') LIMIT 1000)`,
         )
         .bind(now)

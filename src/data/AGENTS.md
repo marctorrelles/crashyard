@@ -122,7 +122,9 @@ helpers (`change`).
   search scans as before. Plan: the window by `logs_time` (a project's, `logs_project_time`), an attribute by
   `log_attributes`' primary key, temp B-trees for the groups; `log_hours` by its primary key (a project's) or
   `log_hours_hour`, the part-hours by `logs_time` (a multi-index OR). `pruneLogs` (the hourly cron, in the same
-  budget): logs past their project's retention, 1000 a batch until done, and the hours of `log_hours` wholly past it.
+  budget): logs past their project's retention, 1000 a batch until done, and the hours of `log_hours` wholly past it. The prunes go project by project
+  (`projects p CROSS JOIN …`, whose order SQLite keeps, or `project_id IN (SELECT id FROM projects)`) so an index on
+  the project and the time finds the old rows; `retention.test.ts` fails on one that reads a whole table.
 - `status.ts`: status pages (0030), each with the uptime checks it picks from any projects. `statusPage` (no sign-in:
   the checks in `status_page_monitors`, each with its project's name, its state, 30 UTC days, incidents, and the
   posts; never a URL, why a check failed or who posted; null when it shows nothing, as for no such page) and the

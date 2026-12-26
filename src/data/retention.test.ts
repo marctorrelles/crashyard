@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { memoryR2, sqliteD1 } from '../../test/fakes'
+import { pruneMonitors } from '../monitors/monitors'
+import { pruneActions } from './analytics'
 import { pruneLogs } from './logs'
+import { prunePerformance } from './performance'
 import { markUsed } from '../symbols/symbolicate'
 import { createProject, deleteProject, pruneEvents, pruneUploads } from './projects'
 
@@ -63,6 +66,39 @@ describe('retention', () => {
     expect([count('issue_days'), count('issue_tag_values'), count('issue_activity')]).toEqual([1, 0, 0])
     expect([count('issue_minutes'), count('session_users_daily'), count('session_crashes')]).toEqual([1, 1, 1])
     expect([...files.objects.keys()]).toEqual(['attachments/1/new.png'])
+  })
+
+  // D1 runs one query at a time, so an hourly read of a whole table makes every page wait behind it
+  it('finds old rows by an index, never by reading a table that grows with traffic', async () => {
+    const db = sqliteD1()
+    const seen = new Set<string>()
+    const prepare = db.prepare.bind(db)
+    db.prepare = (sql) => {
+      seen.add(sql)
+      return prepare(sql)
+    }
+    await pruneEvents(db, NOW)
+    await pruneLogs(db, NOW)
+    await pruneActions(db, NOW)
+    await prunePerformance(db, NOW)
+    await pruneMonitors(db, NOW)
+    const grows = [
+      'logs',
+      'actions',
+      'event_hours',
+      'session_users_daily',
+      'transaction_hours',
+      'transaction_buckets',
+      'vital_buckets',
+      'uptime_results',
+    ]
+    for (const table of grows) {
+      const sql = [...seen].find((s) => s.startsWith(`DELETE FROM ${table} WHERE`))
+      expect(sql, table).toBeDefined()
+      const plan = db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]
+      const scans = plan.map((p) => p.detail).filter((d) => /^SCAN (?!p\b|projects\b|monitors\b)/.test(d))
+      expect(scans, table).toEqual([])
+    }
   })
 
   it('stops at the deadline', async () => {

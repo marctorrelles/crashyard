@@ -247,9 +247,15 @@ export async function checkSlowerReleases(db: D1Database, origin: string, now: n
 /** The daily cron: summaries after 90 days, examples after 30 */
 export async function prunePerformance(db: D1Database, now: number) {
   await db.batch([
-    db.prepare('DELETE FROM transaction_hours WHERE hour < ?').bind(now - 90 * 864e5),
-    db.prepare('DELETE FROM transaction_buckets WHERE hour < ?').bind(now - 90 * 864e5),
-    db.prepare('DELETE FROM vital_buckets WHERE hour < ?').bind(now - 90 * 864e5),
+    db
+      .prepare('DELETE FROM transaction_hours WHERE project_id IN (SELECT id FROM projects) AND hour < ?')
+      .bind(now - 90 * 864e5),
+    db
+      .prepare('DELETE FROM transaction_buckets WHERE project_id IN (SELECT id FROM projects) AND hour < ?')
+      .bind(now - 90 * 864e5),
+    db
+      .prepare('DELETE FROM vital_buckets WHERE project_id IN (SELECT id FROM projects) AND hour < ?')
+      .bind(now - 90 * 864e5),
     db.prepare('DELETE FROM transaction_examples WHERE timestamp < ?').bind(now - 30 * 864e5),
     // Spans whose segment never came
     db.prepare('DELETE FROM pending_spans WHERE received < ?').bind(now - 864e5),

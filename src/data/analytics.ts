@@ -950,7 +950,7 @@ export async function pruneActions(db: D1Database, now: number, deadline = Date.
       (
         await db
           .prepare(
-            `DELETE FROM actions WHERE id IN (SELECT a.id FROM actions a JOIN projects p ON p.id = a.project_id
+            `DELETE FROM actions WHERE id IN (SELECT a.id FROM projects p CROSS JOIN actions a ON a.project_id = p.id
              WHERE a.timestamp < ? - p.action_retention_days * 86400000 LIMIT 1000)`,
           )
           .bind(now)
