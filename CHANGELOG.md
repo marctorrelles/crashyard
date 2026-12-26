@@ -3,6 +3,13 @@
 Every change worth knowing, newest first. Versions follow [Semantic Versioning](https://semver.org/). Release notes are
 written from the commit messages, and a release whose migration changes data says so at its top.
 
+## [0.4.4](https://github.com/marctorrelles/crashyard/compare/v0.4.3...v0.4.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **retention:** find old rows by an index instead of reading whole tables ([#66](https://github.com/marctorrelles/crashyard/issues/66)) ([93898be](https://github.com/marctorrelles/crashyard/commit/93898beabe82670fc38a595c3e12fb90cd5df804))
+
 ## [0.4.3](https://github.com/marctorrelles/crashyard/compare/v0.4.2...v0.4.3) (2026-12-15)
 
 
