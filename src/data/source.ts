@@ -1,5 +1,5 @@
 // Stacks linked to the code: a release's commits and the repository's files, from sentry-cli's
-// `releases set-commits --local`, and each frame of an event matched to a file and its line in the repository.
+// `releases set-commits`, and each frame of an event matched to a file and its line in the repository.
 import type { Frame, NormalizedEvent } from '../ingest/event'
 
 /** A commit as sentry-cli sends it from the local git (3.8): newest first, with the files it changed */

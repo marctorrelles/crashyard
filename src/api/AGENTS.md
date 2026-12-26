@@ -77,8 +77,8 @@ signature; `/mcp` comes after sign-in.
   already stored (by project and checksum) answers `ok` and gets the request's time as `created_at`: a build that
   didn't change it is still using it, and retention keeps an upload by that time (`pruneUploads`). The
   organisation in the path is ignored. A project, in a path or a body's `projects`, is its slug or, as Sentry takes
-  either, its number (`projectId`: a slug of digits wins over another project's number). Commits: `repos/` answers none, so `releases set-commits` (sentry-cli 3.8,
-  `--local` or not) reads the local git and PUTs the release with `commits` (id, message, author, time and each one's
+  either, its number (`projectId`: a slug of digits wins over another project's number). Commits: `repos/` answers none, so `releases set-commits` (sentry-cli 3.8 and 4.9,
+  without `--local`: from 4 that sends the last `--initial-depth` commits whatever came before) reads the local git and PUTs the release with `commits` (id, message, author, time and each one's
   files, `patch_set`, A/M/D), newest first, which go to every project with that release (`src/data/source.ts`);
   before that it asks `previous-with-commits/` (the newest earlier release of those projects with commits, its head
   as `lastCommit`, only the token's project for a project's token, as releases; 404 when none, so the first sends `--initial-depth` commits, 20 by default) and sends only the

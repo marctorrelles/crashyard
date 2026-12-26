@@ -43,7 +43,7 @@ export function Source() {
             full history is sent so crashyard can find every file.
           </p>
           <Code
-            text={`sentry-cli releases new -p ${project.slug} "$RELEASE"\nsentry-cli releases set-commits "$RELEASE" --local --initial-depth 100000`}
+            text={`sentry-cli releases new -p ${project.slug} "$RELEASE"\nsentry-cli releases set-commits "$RELEASE" --initial-depth 100000`}
           />
         </div>
       </form>
